@@ -218,7 +218,42 @@ class VaultActivity : Activity() {
     /** Al salir de la app, la bóveda se cierra sola. */
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && !picking && keys != null) { lock(); showLocked() }
+        if (!isChangingConfigurations && !picking && keys != null) {
+            // lo que estabas escribiendo en una nota secreta se guarda (cifrado) antes de cerrar
+            noteEd?.let { ed -> ed.saveNow(); root.removeView(ed.view) }; noteEd = null
+            lock(); showLocked()
+        }
+    }
+
+    /* ---------- 🔒 nota secreta: se escribe igual que una nota normal ---------- */
+    private var noteEd: VaultNote? = null
+    private fun openNote(it0: JSONObject) {
+        if (noteEd != null) return
+        val isNew = !it0.has("id")
+        val ed = VaultNote(this, it0, isNew,
+            onSave = { it ->
+                val now = System.currentTimeMillis()
+                if (!it.has("id")) {
+                    it.put("id", VaultBox.newId()).put("type", "note").put("created", now)
+                    val nl = JSONArray().put(it); for (i in 0 until items.length()) nl.put(items.get(i)); items = nl
+                }
+                it.put("updated", now)
+                persist(); if (keys != null) drawList()
+            },
+            onDelete = if (isNew) null else ({
+                val nl = JSONArray(); for (o in list()) if (o.optString("id") != it0.optString("id")) nl.put(o); items = nl
+                persist(); drawList()
+            }),
+            onClosed = { noteEd = null })
+        noteEd = ed
+        root.addView(ed.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val ed = noteEd
+        if (ed != null) { ed.close(); return }
+        @Suppress("DEPRECATION") super.onBackPressed()
     }
     override fun onDestroy() { super.onDestroy(); cleanTmp() }
 
@@ -381,7 +416,7 @@ class VaultActivity : Activity() {
         val r = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(12), dp(8), dp(12))
             background = Glass.make(this@VaultActivity, 18f)
-            setOnClickListener { _ -> edit(it) }
+            setOnClickListener { _ -> if (type == "note") openNote(it) else edit(it) }
         }
         r.addView(IconView(this, icon, 10f).apply { color = 0xFF4FC3F7.toInt(); isClickable = false; background = roundBg(0x224FC3F7, dp(20).toFloat()) }, lp(dp(40), dp(40)))
         val txt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(6), 0) }
@@ -423,6 +458,7 @@ class VaultActivity : Activity() {
         dialog().setTitle(L.t("vAdd")).setItems(labels) { _, i ->
             val t = TYPES[i].first
             if (t == "photo" || t == "video" || t == "file") pick(t)
+            else if (t == "note") openNote(JSONObject().put("type", t))
             else edit(JSONObject().put("type", t))
         }.show()
     }

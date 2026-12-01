@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -609,6 +610,37 @@ class PantallaTest {
         val e2 = find(act.window.decorView, RichEdit::class.java).filter { it !is TitleEdit && it.text.contains(w) }.first()
         val st2 = Rich.runs(e2.text).let { rs -> val at = e2.text.indexOf(w); var i = 0; var r0 = St.PLAIN; for (r in rs) { if (at >= i && at < i + r.text.length) r0 = r.st; i += r.text.length }; r0 }
         assertTrue("deshacer quitó SOLO la cursiva", st2.b && !st2.i)
+    }
+
+    @Test fun notaSecretaComoNotaNormal() {
+        VaultBox.wipe(ctx)
+        val k = VaultBox.create(ctx, "clave123")
+        val act = Robolectric.buildActivity(VaultActivity::class.java).setup().get()
+        VaultActivity::class.java.getDeclaredField("keys").apply { isAccessible = true }.set(act, k)
+        VaultActivity::class.java.getDeclaredMethod("showOpen").apply { isAccessible = true }.invoke(act); idle()
+        val open = VaultActivity::class.java.getDeclaredMethod("openNote", org.json.JSONObject::class.java).apply { isAccessible = true }
+        open.invoke(act, org.json.JSONObject().put("type", "note")); idle()
+        val title = find(act.window.decorView, TitleEdit::class.java).first()
+        title.setText("Mi secreto")
+        val body = find(act.window.decorView, RichEdit::class.java).first { it !is TitleEdit }
+        body.setText(Rich.build(listOf(Run("Código ", St(b = true, color = 0xFF30D158.toInt())), Run("1234"))), android.widget.TextView.BufferType.EDITABLE)
+        body.onEdit?.invoke(); idle()
+        val ed = VaultActivity::class.java.getDeclaredField("noteEd").apply { isAccessible = true }.get(act) as VaultNote
+        ed.close(); idle(); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        val items = VaultActivity::class.java.getDeclaredField("items").apply { isAccessible = true }.get(act) as org.json.JSONArray
+        assertEquals(1, items.length())
+        val it = items.getJSONObject(0)
+        assertEquals("Mi secreto", it.optString("title"))
+        assertEquals("Código 1234", it.optString("note"))
+        // se guardó cifrado (el índice de la bóveda no tiene el texto a la vista)
+        Thread.sleep(300)
+        assertFalse(String(VaultBox.file(ctx, "index.bin").readBytes(), Charsets.ISO_8859_1).contains("1234"))
+        // al volver a abrirla, los estilos siguen ahí
+        open.invoke(act, it); idle()
+        val body2 = find(act.window.decorView, RichEdit::class.java).first { it !is TitleEdit && it.text.isNotEmpty() }
+        val r = Rich.runs(body2.text)
+        assertTrue("negrita y verde se guardaron", r.first().st.b && r.first().st.color == 0xFF30D158.toInt())
+        VaultBox.wipe(ctx)
     }
 
     @Test fun respaldoIdaYVuelta() {

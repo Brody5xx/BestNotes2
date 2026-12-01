@@ -56,6 +56,23 @@ class CapturasTest {
         shot(work.window.decorView, "31_trabajo")
     }
 
+    @Test fun capturaNotaSecreta() {
+        if (System.getenv("CAPTURAS") == null) return
+        VaultBox.wipe(ctx)
+        val k = VaultBox.create(ctx, "clave123")
+        val act = Robolectric.buildActivity(VaultActivity::class.java).setup().visible().get()
+        VaultActivity::class.java.getDeclaredField("keys").apply { isAccessible = true }.set(act, k)
+        val items = org.json.JSONArray().put(org.json.JSONObject().put("id", "v1").put("type", "note").put("title", "Claves del sistema demo").put("note", "Usuario: demo\nCódigo: 4821"))
+        VaultActivity::class.java.getDeclaredField("items").apply { isAccessible = true }.set(act, items)
+        VaultActivity::class.java.getDeclaredMethod("showOpen").apply { isAccessible = true }.invoke(act); idle()
+        VaultActivity::class.java.getDeclaredMethod("openNote", org.json.JSONObject::class.java).apply { isAccessible = true }.invoke(act, items.getJSONObject(0))
+        Thread.sleep(200); idle(); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        val ed = act.window.decorView.let { fun find(v: View): RichEdit? { if (v is RichEdit && v !is TitleEdit) return v; if (v is android.view.ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i))?.let { return it }; return null }; find(it)!! }
+        ed.text.setSpan(ColorS(0xFF30D158.toInt()), 0, 7, 0)
+        idle(); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        shot(act.window.decorView, "40_nota_secreta")
+    }
+
     @Test fun capturas() {
         if (System.getenv("CAPTURAS") == null) return
         var ok = false; Store.reload { ok = true }; while (!ok) { Thread.sleep(10); idle() }
